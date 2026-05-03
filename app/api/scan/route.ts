@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { tavily } from "@tavily/core";
 import { neon } from "@neondatabase/serverless";
+import * as cheerio from "cheerio";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const tvly = tavily({ apiKey: process.env.TAVILY_API_KEY });
@@ -38,6 +39,16 @@ export async function POST() {
     const saved = [];
 
     for (const result of unique.slice(0, 15)) {
+      let fullContent = result.content;
+      try {
+        const pageRes = await fetch(result.url, { signal: AbortSignal.timeout(5000) });
+        const html = await pageRes.text();
+        const $ = cheerio.load(html);
+        $("script, style, nav, footer, header").remove();
+        fullContent = $("body").text().replace(/\s+/g, " ").slice(0, 3000);
+      } catch {
+        fullContent = result.content;
+      }
       const prompt = `
 You are a defense funding analyst. Today's date is May 2, 2026.
 
@@ -46,7 +57,7 @@ A Belgian electromechanical engineering student (4th year) is looking for grants
 Here is an opportunity:
 Title: ${result.title}
 URL: ${result.url}
-Description: ${result.content}
+Description: ${fullContent}
 
 FIRST: Look for any registration deadline, application deadline, closing date, or "closes" date mentioned anywhere in the title or description.
 - If you find a deadline and it is before May 2, 2026, the score MUST be 0. No exceptions.
